@@ -1,352 +1,580 @@
-identification division.
-program-id. BINARY-ANALYSER.
 
-environment division.
-input-output section.
+IDENTIFICATION DIVISION.
+PROGRAM-ID. BINARY-ANALYSER.
 
-file-control.
-    select INPUT-FILE
-        assign to WS-FILENAME
-        organization is sequential
-        access mode is sequential
-        file status is WS-FILE-STATUS.
+ENVIRONMENT DIVISION.
+INPUT-OUTPUT SECTION.
 
-data division.
+FILE-CONTROL.
 
-file section.
+    SELECT INPUT-FILE
+        ASSIGN TO WS-FILENAME
+        ORGANIZATION IS SEQUENTIAL
+        ACCESS MODE IS SEQUENTIAL
+        FILE STATUS IS WS-FILE-STATUS.
 
-fd INPUT-FILE
-    recording mode is F
-    record contains 1 characters.
+    SELECT EXIF-ARGS
+        ASSIGN TO "exif_args.txt"
+        ORGANIZATION IS LINE SEQUENTIAL
+        FILE STATUS IS WS-ARGS-STATUS.
 
-01 INPUT-BYTE pic X.
+    SELECT EXIF-REPORT
+        ASSIGN TO "exif_report.json"
+        ORGANIZATION IS LINE SEQUENTIAL
+        FILE STATUS IS WS-REPORT-STATUS.
 
-working-storage section.
 
-01 WS-FILENAME pic X(256).
-01 WS-FILE-STATUS pic XX.
+DATA DIVISION.
+FILE SECTION.
 
-01 WS-HEADER pic X(12).
-01 WS-BYTES-READ pic 99 value 0.
-01 WS-INDEX pic 999 value 1.
-01 WS-EOF pic X value "N".
+FD INPUT-FILE
+    RECORDING MODE IS F
+    RECORD CONTAINS 1 CHARACTERS.
 
-01 WS-FORMAT pic X(20) value "UNKNOWN".
-01 WS-EXTENSION pic X(16) value spaces.
+01 INPUT-BYTE PIC X.
 
-01 WS-NAME-LENGTH pic 999 value 0.
-01 WS-DOT-POS pic 999 value 0.
-01 WS-PATH-POS pic 999 value 0.
-01 WS-EXT-LENGTH pic 999 value 0.
+FD EXIF-ARGS.
 
-01 WS-MATCH-STATUS pic X(25)
-    value "NOT CHECKED".
+01 EXIF-ARG-LINE PIC X(512).
 
-procedure division.
+FD EXIF-REPORT.
+
+01 EXIF-REPORT-LINE PIC X(4096).
+
+
+WORKING-STORAGE SECTION.
+
+01 WS-FILENAME PIC X(256).
+01 WS-FILE-STATUS PIC XX.
+
+01 WS-HEADER PIC X(12).
+01 WS-BYTES-READ PIC 99 VALUE 0.
+01 WS-INDEX PIC 999 VALUE 1.
+01 WS-EOF PIC X VALUE "N".
+
+01 WS-FORMAT PIC X(20) VALUE "UNKNOWN".
+01 WS-EXTENSION PIC X(16) VALUE SPACES.
+
+01 WS-NAME-LENGTH PIC 999 VALUE 0.
+01 WS-DOT-POS PIC 999 VALUE 0.
+01 WS-PATH-POS PIC 999 VALUE 0.
+01 WS-EXT-LENGTH PIC 999 VALUE 0.
+
+01 WS-MATCH-STATUS PIC X(25)
+    VALUE "NOT CHECKED".
+
+01 WS-ARGS-STATUS PIC XX.
+01 WS-REPORT-STATUS PIC XX.
+
+01 WS-EXIF-EOF PIC X VALUE "N".
+
+01 WS-SYSTEM-STATUS PIC S9(9) COMP-5 VALUE 0.
+
+01 WS-SYSTEM-COMMAND PIC X(256)
+    VALUE "exiftool -a -G1 -s -json -@ exif_args.txt > exif_report.json".
+
+
+PROCEDURE DIVISION.
 
 MAIN-PROCEDURE.
 
-    display "================================"
-    display "     COBOL BINARY ANALYSER"
-    display "================================"
+    DISPLAY "================================"
+    DISPLAY "     COBOL BINARY ANALYSER"
+    DISPLAY "================================"
 
-    display "Enter filename: " with no advancing
-    accept WS-FILENAME
+    DISPLAY "Enter filename: " WITH NO ADVANCING
+    ACCEPT WS-FILENAME
 
-    move function length(
-        function trim(WS-FILENAME)
-    ) to WS-NAME-LENGTH
+    MOVE FUNCTION LENGTH(
+        FUNCTION TRIM(WS-FILENAME)
+    ) TO WS-NAME-LENGTH
 
-    display " "
-    display "Attempting to open: "
-        function trim(WS-FILENAME)
+    DISPLAY " "
+    DISPLAY "Attempting to open: "
+        FUNCTION TRIM(WS-FILENAME)
 
-    open input INPUT-FILE
+    OPEN INPUT INPUT-FILE
 
-    if WS-FILE-STATUS not = "00"
-        display "ERROR: Unable to open file."
-        display "File status: " WS-FILE-STATUS
-        stop run
-    end-if
+    IF WS-FILE-STATUS NOT = "00"
+        DISPLAY "ERROR: Unable to open file."
+        DISPLAY "File status: " WS-FILE-STATUS
+        STOP RUN
+    END-IF
 
-    move LOW-VALUES to WS-HEADER
+    MOVE LOW-VALUES TO WS-HEADER
+    MOVE 0 TO WS-BYTES-READ
+    MOVE "N" TO WS-EOF
 
-    perform varying WS-INDEX from 1 by 1
-        until WS-INDEX > 12 or WS-EOF = "Y"
+    *> READ FIRST 12 BYTES
 
-        read INPUT-FILE
-            at end
-                move "Y" to WS-EOF
-            not at end
-                move INPUT-BYTE to
+    PERFORM VARYING WS-INDEX FROM 1 BY 1
+        UNTIL WS-INDEX > 12 OR WS-EOF = "Y"
+
+        READ INPUT-FILE
+            AT END
+                MOVE "Y" TO WS-EOF
+            NOT AT END
+                MOVE INPUT-BYTE TO
                     WS-HEADER(WS-INDEX:1)
-                add 1 to WS-BYTES-READ
-        end-read
 
-    end-perform
+                ADD 1 TO WS-BYTES-READ
+        END-READ
 
-    close INPUT-FILE
+    END-PERFORM
+
+    CLOSE INPUT-FILE
 
     *> EXTRACT FILE EXTENSION
 
-    move 0 to WS-DOT-POS
-    move 0 to WS-PATH-POS
-    move spaces to WS-EXTENSION
+    MOVE 0 TO WS-DOT-POS
+    MOVE 0 TO WS-PATH-POS
+    MOVE SPACES TO WS-EXTENSION
 
-    perform varying WS-INDEX from 1 by 1
-        until WS-INDEX > WS-NAME-LENGTH
+    PERFORM VARYING WS-INDEX FROM 1 BY 1
+        UNTIL WS-INDEX > WS-NAME-LENGTH
 
-        if WS-FILENAME(WS-INDEX:1) = "/"
-            or WS-FILENAME(WS-INDEX:1) = X"5C"
+        IF WS-FILENAME(WS-INDEX:1) = "/"
+            OR WS-FILENAME(WS-INDEX:1) = X"5C"
 
-            move WS-INDEX to WS-PATH-POS
+            MOVE WS-INDEX TO WS-PATH-POS
 
-        end-if
+        END-IF
 
-        if WS-FILENAME(WS-INDEX:1) = "."
-            move WS-INDEX to WS-DOT-POS
-        end-if
+        IF WS-FILENAME(WS-INDEX:1) = "."
+            MOVE WS-INDEX TO WS-DOT-POS
+        END-IF
 
-    end-perform
+    END-PERFORM
 
-    if WS-DOT-POS > WS-PATH-POS
-        compute WS-EXT-LENGTH =
+    IF WS-DOT-POS > WS-PATH-POS
+
+        COMPUTE WS-EXT-LENGTH =
             WS-NAME-LENGTH - WS-DOT-POS
 
-        if WS-EXT-LENGTH > 0
-            and WS-EXT-LENGTH <= 16
+        IF WS-EXT-LENGTH > 0
+            AND WS-EXT-LENGTH <= 16
 
-            move function upper-case(
+            MOVE FUNCTION UPPER-CASE(
                 WS-FILENAME(
                     WS-DOT-POS + 1:WS-EXT-LENGTH
                 )
-            ) to WS-EXTENSION
+            ) TO WS-EXTENSION
 
-        end-if
-    end-if
+        END-IF
+    END-IF
 
     *> DETECT BINARY SIGNATURE
 
-    evaluate true
+    EVALUATE TRUE
 
-        when WS-BYTES-READ >= 8
-            and WS-HEADER(1:8) =
+        WHEN WS-BYTES-READ >= 8
+            AND WS-HEADER(1:8) =
                 X"89504E470D0A1A0A"
-            move "PNG" to WS-FORMAT
 
-        when WS-BYTES-READ >= 3
-            and WS-HEADER(1:3) =
+            MOVE "PNG" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 3
+            AND WS-HEADER(1:3) =
                 X"FFD8FF"
-            move "JPEG" to WS-FORMAT
 
-        when WS-BYTES-READ >= 4
-            and WS-HEADER(1:4) =
+            MOVE "JPEG" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
                 X"47494638"
-            move "GIF" to WS-FORMAT
 
-        when WS-BYTES-READ >= 4
-            and WS-HEADER(1:4) =
+            MOVE "GIF" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
                 X"25504446"
-            move "PDF" to WS-FORMAT
 
-        when WS-BYTES-READ >= 4
-            and WS-HEADER(1:4) =
+            MOVE "PDF" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
                 X"504B0304"
-            move "ZIP" to WS-FORMAT
 
-        when WS-BYTES-READ >= 4
-            and WS-HEADER(1:4) =
+            MOVE "ZIP" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
                 X"7F454C46"
-            move "ELF" to WS-FORMAT
 
-        when WS-BYTES-READ >= 2
-            and WS-HEADER(1:2) =
+            MOVE "ELF" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 2
+            AND WS-HEADER(1:2) =
                 X"4D5A"
-            move "WINDOWS PE/DOS" to WS-FORMAT
 
-        when WS-BYTES-READ >= 2
-            and WS-HEADER(1:2) =
+            MOVE "WINDOWS PE/DOS" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 2
+            AND WS-HEADER(1:2) =
                 X"1F8B"
-            move "GZIP" to WS-FORMAT
 
-        when WS-BYTES-READ >= 6
-            and WS-HEADER(1:6) =
+            MOVE "GZIP" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 6
+            AND WS-HEADER(1:6) =
                 X"377ABCAF271C"
-            move "7-ZIP" to WS-FORMAT
 
-        when WS-BYTES-READ >= 12
-            and WS-HEADER(1:4) =
+            MOVE "7-ZIP" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 12
+            AND WS-HEADER(1:4) =
                 X"52494646"
-            and WS-HEADER(9:4) =
+            AND WS-HEADER(9:4) =
                 X"57415645"
-            move "WAV" to WS-FORMAT
 
-    end-evaluate
+            MOVE "WAV" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
+                X"49492A00"
+
+            MOVE "TIFF" TO WS-FORMAT
+
+        WHEN WS-BYTES-READ >= 4
+            AND WS-HEADER(1:4) =
+                X"4D4D002A"
+
+            MOVE "TIFF" TO WS-FORMAT
+
+        WHEN OTHER
+            MOVE "UNKNOWN" TO WS-FORMAT
+
+    END-EVALUATE
 
     *> COMPARE EXTENSION WITH DETECTED FORMAT
 
-    evaluate WS-FORMAT
+    EVALUATE WS-FORMAT
 
-        when "PNG"
-            if WS-EXTENSION = "PNG"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+        WHEN "PNG"
 
-        when "JPEG"
-            if WS-EXTENSION = "JPG"
-                or WS-EXTENSION = "JPEG"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+            IF WS-EXTENSION = "PNG"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-        when "GIF"
-            if WS-EXTENSION = "GIF"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+        WHEN "JPEG"
 
-        when "PDF"
-            if WS-EXTENSION = "PDF"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+            IF WS-EXTENSION = "JPG"
+                OR WS-EXTENSION = "JPEG"
 
-        when "ZIP"
-            if WS-EXTENSION = "ZIP"
-                or WS-EXTENSION = "DOCX"
-                or WS-EXTENSION = "XLSX"
-                or WS-EXTENSION = "PPTX"
-                or WS-EXTENSION = "JAR"
-                or WS-EXTENSION = "APK"
-                or WS-EXTENSION = "ODT"
-                or WS-EXTENSION = "ODS"
-                or WS-EXTENSION = "ODP"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-        when "ELF"
-            if WS-EXTENSION = "ELF"
-                or WS-EXTENSION = "SO"
-                or WS-EXTENSION = "KO"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+        WHEN "GIF"
 
-        when "WINDOWS PE/DOS"
-            if WS-EXTENSION = "EXE"
-                or WS-EXTENSION = "DLL"
-                or WS-EXTENSION = "SYS"
-                or WS-EXTENSION = "OCX"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+            IF WS-EXTENSION = "GIF"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-        when "GZIP"
-            if WS-EXTENSION = "GZ"
-                or WS-EXTENSION = "TGZ"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+        WHEN "PDF"
 
-        when "7-ZIP"
-            if WS-EXTENSION = "7Z"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+            IF WS-EXTENSION = "PDF"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-        when "WAV"
-            if WS-EXTENSION = "WAV"
-                move "MATCH" to WS-MATCH-STATUS
-            else
-                move "MISMATCH" to WS-MATCH-STATUS
-            end-if
+        WHEN "ZIP"
 
-        when other
-            move "UNVERIFIED" to WS-MATCH-STATUS
+            IF WS-EXTENSION = "ZIP"
+                OR WS-EXTENSION = "DOCX"
+                OR WS-EXTENSION = "XLSX"
+                OR WS-EXTENSION = "PPTX"
+                OR WS-EXTENSION = "JAR"
+                OR WS-EXTENSION = "APK"
+                OR WS-EXTENSION = "ODT"
+                OR WS-EXTENSION = "ODS"
+                OR WS-EXTENSION = "ODP"
 
-    end-evaluate
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-    *> DISPLAY REPORT
+        WHEN "ELF"
 
-    display " "
-    display "================================"
-    display "          FILE ANALYSIS"
-    display "================================"
+            IF WS-EXTENSION = "ELF"
+                OR WS-EXTENSION = "SO"
+                OR WS-EXTENSION = "KO"
 
-    display "Filename: "
-        function trim(WS-FILENAME)
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-    display "Extension: "
-        function trim(WS-EXTENSION)
+        WHEN "WINDOWS PE/DOS"
 
-    display "Bytes examined: " WS-BYTES-READ
+            IF WS-EXTENSION = "EXE"
+                OR WS-EXTENSION = "DLL"
+                OR WS-EXTENSION = "SYS"
+                OR WS-EXTENSION = "OCX"
 
-    display " "
-    display "FILE IDENTIFICATION"
-    display "--------------------------------"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
 
-    display "Detected format: "
-        function trim(WS-FORMAT)
+        WHEN "GZIP"
 
-    display "Extension status: "
-        function trim(WS-MATCH-STATUS)
+            IF WS-EXTENSION = "GZ"
+                OR WS-EXTENSION = "TGZ"
+
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
+
+        WHEN "7-ZIP"
+
+            IF WS-EXTENSION = "7Z"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
+
+        WHEN "WAV"
+
+            IF WS-EXTENSION = "WAV"
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
+
+        WHEN "TIFF"
+
+            IF WS-EXTENSION = "TIF"
+                OR WS-EXTENSION = "TIFF"
+
+                MOVE "MATCH" TO WS-MATCH-STATUS
+            ELSE
+                MOVE "MISMATCH" TO WS-MATCH-STATUS
+            END-IF
+
+        WHEN OTHER
+            MOVE "UNVERIFIED" TO WS-MATCH-STATUS
+
+    END-EVALUATE
+
+    *> DISPLAY FILE REPORT
+
+    DISPLAY " "
+    DISPLAY "================================"
+    DISPLAY "          FILE ANALYSIS"
+    DISPLAY "================================"
+
+    DISPLAY "Filename: "
+        FUNCTION TRIM(WS-FILENAME)
+
+    DISPLAY "Extension: "
+        FUNCTION TRIM(WS-EXTENSION)
+
+    DISPLAY "Bytes examined: " WS-BYTES-READ
+
+    DISPLAY " "
+    DISPLAY "FILE IDENTIFICATION"
+    DISPLAY "--------------------------------"
+
+    DISPLAY "Detected format: "
+        FUNCTION TRIM(WS-FORMAT)
+
+    DISPLAY "Extension status: "
+        FUNCTION TRIM(WS-MATCH-STATUS)
 
     *> MISMATCH WARNING
 
-    if WS-MATCH-STATUS = "MISMATCH"
+    IF WS-MATCH-STATUS = "MISMATCH"
 
-        display " "
-        display "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-        display "WARNING: HEADER MISMATCH"
-        display "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        DISPLAY " "
+        DISPLAY "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        DISPLAY "WARNING: HEADER MISMATCH"
+        DISPLAY "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 
-        display "File extension: "
-            function trim(WS-EXTENSION)
+        DISPLAY "File extension: "
+            FUNCTION TRIM(WS-EXTENSION)
 
-        display "Actual signature: "
-            function trim(WS-FORMAT)
+        DISPLAY "Actual signature: "
+            FUNCTION TRIM(WS-FORMAT)
 
-        display "Investigate this file."
+        DISPLAY "Investigate this file."
 
-    end-if
+    END-IF
 
     *> DISPLAY MAGIC BYTES
 
-    display " "
-    display "MAGIC BYTES"
-    display "--------------------------------"
+    DISPLAY " "
+    DISPLAY "MAGIC BYTES"
+    DISPLAY "--------------------------------"
 
-    perform varying WS-INDEX from 1 by 1
-        until WS-INDEX > WS-BYTES-READ
+    PERFORM VARYING WS-INDEX FROM 1 BY 1
+        UNTIL WS-INDEX > WS-BYTES-READ
 
-        display function hex-of(
+        DISPLAY FUNCTION HEX-OF(
             WS-HEADER(WS-INDEX:1)
-        ) with no advancing
+        ) WITH NO ADVANCING
 
-        display " " with no advancing
+        DISPLAY " " WITH NO ADVANCING
 
-    end-perform
+    END-PERFORM
 
-    display " "
-    display "--------------------------------"
+    DISPLAY " "
+    DISPLAY "--------------------------------"
 
-    if WS-FORMAT = "UNKNOWN"
-        display "No recognised signature found."
-    else
-        display "File signature recognised."
-    end-if
+    IF WS-FORMAT = "UNKNOWN"
+        DISPLAY "No recognised signature found."
+    ELSE
+        DISPLAY "File signature recognised."
+    END-IF
 
-    display "Analysis complete."
+    *> RUN EXIF ANALYSIS AFTER FORMAT DETECTION
 
-    stop run.
+    PERFORM EXIF-ANALYSIS
+
+    DISPLAY " "
+    DISPLAY "Analysis Complete"
+
+    STOP RUN.
+
+
+*> =========================================
+*> EXIF ANALYSIS
+*> =========================================
+
+EXIF-ANALYSIS.
+
+    DISPLAY " "
+    DISPLAY "================================"
+    DISPLAY "         EXIF ANALYSIS"
+    DISPLAY "================================"
+
+    *> ONLY PROCESS SUPPORTED IMAGE FORMATS
+
+    IF WS-FORMAT NOT = "JPEG"
+        AND WS-FORMAT NOT = "TIFF"
+        AND WS-FORMAT NOT = "PNG"
+
+        DISPLAY "EXIF analysis skipped."
+        DISPLAY "Unsupported image format."
+
+        EXIT PARAGRAPH
+
+    END-IF
+
+    *> CREATE EXIFTOOL ARGUMENT FILE
+
+    OPEN OUTPUT EXIF-ARGS
+
+    IF WS-ARGS-STATUS NOT = "00"
+
+        DISPLAY "Cannot create EXIF argument file."
+        DISPLAY "File status: " WS-ARGS-STATUS
+
+        EXIT PARAGRAPH
+
+    END-IF
+
+    MOVE "-a" TO EXIF-ARG-LINE
+    WRITE EXIF-ARG-LINE
+
+    MOVE "-G1" TO EXIF-ARG-LINE
+    WRITE EXIF-ARG-LINE
+
+    MOVE "-s" TO EXIF-ARG-LINE
+    WRITE EXIF-ARG-LINE
+
+    MOVE "-json" TO EXIF-ARG-LINE
+    WRITE EXIF-ARG-LINE
+
+    MOVE FUNCTION TRIM(WS-FILENAME)
+        TO EXIF-ARG-LINE
+
+    WRITE EXIF-ARG-LINE
+
+    CLOSE EXIF-ARGS
+
+    *> CLEAR OLD REPORT
+
+    OPEN OUTPUT EXIF-REPORT
+
+    IF WS-REPORT-STATUS NOT = "00"
+
+        DISPLAY "Cannot create EXIF report."
+        DISPLAY "File status: " WS-REPORT-STATUS
+
+        EXIT PARAGRAPH
+
+    END-IF
+
+    CLOSE EXIF-REPORT
+
+    *> EXECUTE EXIFTOOL
+
+    DISPLAY " "
+    DISPLAY "Extracting image metadata..."
+
+    MOVE 0 TO WS-SYSTEM-STATUS
+
+    CALL "SYSTEM" USING WS-SYSTEM-COMMAND
+        RETURNING WS-SYSTEM-STATUS
+    END-CALL
+
+    IF WS-SYSTEM-STATUS NOT = 0
+
+        DISPLAY "ExifTool execution failed."
+        DISPLAY "System status: " WS-SYSTEM-STATUS
+        DISPLAY "Check that ExifTool is installed and in PATH."
+
+        EXIT PARAGRAPH
+
+    END-IF
+
+    *> READ EXIFTOOL JSON OUTPUT
+
+    OPEN INPUT EXIF-REPORT
+
+    IF WS-REPORT-STATUS NOT = "00"
+
+        DISPLAY "Unable to open EXIF report."
+        DISPLAY "File status: " WS-REPORT-STATUS
+
+        EXIT PARAGRAPH
+
+    END-IF
+
+    MOVE "N" TO WS-EXIF-EOF
+
+    DISPLAY " "
+    DISPLAY "EXTRACTED METADATA"
+    DISPLAY "--------------------------------"
+
+    PERFORM UNTIL WS-EXIF-EOF = "Y"
+
+        READ EXIF-REPORT
+
+            AT END
+                MOVE "Y" TO WS-EXIF-EOF
+
+            NOT AT END
+                DISPLAY FUNCTION TRIM(
+                    EXIF-REPORT-LINE
+                )
+
+        END-READ
+
+    END-PERFORM
+
+    CLOSE EXIF-REPORT
+
+    DISPLAY " "
+    DISPLAY "EXIF analysis complete."
+
+    EXIT PARAGRAPH.
